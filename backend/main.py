@@ -24,11 +24,11 @@ sys.path.insert(0, str(ROOT))
 from backend.changes import display_changes, geometry_message, require_coverage, summarize, summary_message
 from backend.model import AFTER_VIEW, BEFORE_VIEW, VIEW_TOOL, AuditRejected, DesignModel, ModelError
 from backend.player_bundle import prepare_player
-from bridge.client import BlenderMCP, BlenderMCPError
-from bridge.schema import apply_operation
+from bridge.client import BlenderMCP, BlenderMCPError, blender_executable, upbge_home
+from bridge.schema import DEFAULT_SPAWN, apply_operation
 
 
-UPBGE = Path(os.environ.get("LIGHTWORLD_UPBGE", "/Applications/UPBGE"))
+UPBGE = upbge_home()
 MAX_REPAIR_ATTEMPTS = 2
 
 
@@ -120,6 +120,23 @@ class WorldFileError(RuntimeError):
     pass
 
 
+class SpawnBlocked(AuditRejected):
+    """The draft leaves the viewer's body inside a part at the spawn point, where the player cannot move."""
+
+    def __init__(self, design, parts):
+        ModelError.__init__(self, "The viewer would be stuck at the spawn point.")
+        x, y, z = design.get("spawn", DEFAULT_SPAWN)["position"]
+        inside = "; ".join(
+            f"{part['part']!r} ({'walkable' if part['walkable'] else 'colliding'}), whose surface is at z={part['height']:g} there"
+            for part in parts[:4])
+        self.issues = [
+            f"The viewer cannot move from the spawn point ({x:g}, {y:g}, {z:g}): from the feet to 1.8 m above them "
+            f"their body is inside {inside}. Put the spawn's z on top of the surface the viewer stands on, "
+            "and keep every other colliding part out of that space."
+        ]
+        self.views = ()
+
+
 def selected_world_path(value):
     if not isinstance(value, str) or not value or "\x00" in value:
         raise WorldFileError("Choose a .blend world file.")
@@ -146,7 +163,7 @@ class LightWorld:
         self.retired_blends = set()
 
     def blender_script(self, name, arguments):
-        executable = UPBGE / "Blender.app/Contents/MacOS/Blender"
+        executable = blender_executable()
         command = [
             str(executable), "--background", "--factory-startup", "--disable-autoexec",
             "--python-exit-code", "1", "--python", str(ROOT / "runtime" / name),
@@ -336,6 +353,8 @@ class LightWorld:
         if saved != expected or not isinstance(geometry, dict) or geometry.get("assets") != len(expected["elements"]):
             raise ModelError("The saved Blender scene did not match the plan. The draft was discarded.")
         trace.stage("verified", geometry_message(geometry), **geometry)
+        if geometry.get("spawn_blocked"):
+            raise SpawnBlocked(expected, geometry["spawn_blocked"])
         return saved
 
     def apply_design(self, trace, prompt, player_pid, model_settings):

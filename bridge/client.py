@@ -16,11 +16,25 @@ from .schema import apply_operation, DEFAULT_DESIGN, validate_design
 
 PROJECT = Path(__file__).resolve().parent.parent
 BUNDLED_MCP = PROJECT / "blender-mcp"
-BLENDER_EXECUTABLE = Path("Blender.app/Contents/MacOS/Blender")
+if sys.platform == "darwin":
+    DEFAULT_UPBGE = Path("/Applications/UPBGE")
+    BLENDER_EXECUTABLE = Path("Blender.app/Contents/MacOS/Blender")
+else:
+    # scripts/setup-linux.sh unpacks the engine here.
+    DEFAULT_UPBGE = PROJECT / ".linux-runtime/upbge"
+    BLENDER_EXECUTABLE = Path("blender")
 
 
 class BlenderMCPError(RuntimeError):
     pass
+
+
+def upbge_home():
+    return Path(os.environ.get("LIGHTWORLD_UPBGE", DEFAULT_UPBGE))
+
+
+def blender_executable():
+    return Path(os.environ.get("LIGHTWORLD_UPBGE_BLENDER", upbge_home() / BLENDER_EXECUTABLE))
 
 
 def _addon_path():
@@ -111,8 +125,7 @@ class BlenderMCP:
             if self.blender and self.server and self.blender.poll() is None and self.server.poll() is None:
                 return
             self.close()
-            upbge = Path(os.environ.get("LIGHTWORLD_UPBGE", "/Applications/UPBGE"))
-            blender = Path(os.environ.get("LIGHTWORLD_UPBGE_BLENDER", upbge / BLENDER_EXECUTABLE))
+            blender = blender_executable()
             if not blender.is_file():
                 raise BlenderMCPError(f"Could not find UPBGE Blender at {blender}.")
             addon = _addon_path()

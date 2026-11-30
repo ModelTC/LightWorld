@@ -1,3 +1,11 @@
 /LightWorld.app/
 /.lightworld-build.*/
 /dist/
+/.linux-runtime/
+/data/
+/key.txt
+/.env
+/.env.*
+__pycache__/
+*.py[cod]
+/blender-mcp/
