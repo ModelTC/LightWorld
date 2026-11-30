@@ -5,7 +5,8 @@ import json
 from math import cos, isclose, pi, radians, sin, tau
 
 import bpy
-from mathutils import Euler, Vector
+from mathutils import Euler, Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 from .schema import DEFAULT_DESIGN, DEFAULT_SPAWN, apply_operation, validate_design
 
@@ -16,6 +17,9 @@ DESIGN_PROPERTY = "lightworld_open_world"
 ZERO = (0, 0, 0)
 GROUND_THICKNESS = .20
 EYE_HEIGHT = 1.69
+# The player's clearances under the feet and over the head (runtime/lightworld_walk.py).
+FLOOR_CONTACT = .02
+HEAD_CLEARANCE = .10
 CURVE_SIDES = 32
 UNIT_CIRCLE = tuple((cos(tau * i / CURVE_SIDES), sin(tau * i / CURVE_SIDES)) for i in range(CURVE_SIDES))
 DEFAULT_MATERIAL = {
@@ -328,6 +332,28 @@ def _verify_environment(scene, design):
         raise ValueError("The saved sunlight does not match the design.")
 
 
+def _spawn_column(design):
+    """The line through the middle of the viewer's body at the spawn point, from over the head down."""
+    (x, y, eye), _ = _spawn_transform(design)
+    return Vector((x, y, eye + HEAD_CLEARANCE)), Vector((x, y, eye - EYE_HEIGHT + FLOOR_CONTACT))
+
+
+def _crossing(spec, transform, column):
+    """The height at which the part's surface first crosses the column from above, or None.
+
+    The player refuses every step while this line crosses a part it collides with
+    (_body_overlaps in runtime/lightworld_walk.py), so a viewer who starts there cannot leave.
+    """
+    if not (spec.get("walkable", False) or spec.get("collision", True)):
+        return None
+    position, rotation = transform
+    to_part = (Matrix.Translation(position) @ rotation.to_matrix().to_4x4()).inverted()
+    top, bottom = (to_part @ point for point in column)
+    vertices, faces = _geometry(spec)
+    hit = BVHTree.FromPolygons(vertices, faces).ray_cast(top, bottom - top, (bottom - top).length)
+    return None if hit[0] is None else round(column[0].z - hit[3], 3)
+
+
 def _verify_geometry(design):
     scene = bpy.context.scene
     _verify_environment(scene, design)
@@ -341,6 +367,8 @@ def _verify_geometry(design):
             raise ValueError(f"Blender object {obj.name!r} is duplicated or hidden.")
         pieces[key] = obj
     vertices = meshes = lights = 0
+    column = _spawn_column(design)
+    spawn_blocked = []
     for key, label, spec, (position, rotation) in _piece_specs(design):
         obj = pieces.pop(key, None)
         if (obj is None or obj.parent is not None or not _near(obj.scale, (1, 1, 1))
@@ -355,9 +383,14 @@ def _verify_geometry(design):
                 raise ValueError(f"Blender mesh {label!r} does not match the design.")
             meshes += 1
             vertices += len(obj.data.vertices)
+            height = _crossing(spec, (position, rotation), column)
+            if height is not None:
+                spawn_blocked.append({"id": key[0], "part": label, "walkable": spec.get("walkable", False),
+                                      "height": height})
     if pieces:
         raise ValueError("The Blender scene contains objects outside the design.")
-    return {"assets": len(design["elements"]), "mesh_objects": meshes, "vertices": vertices, "lights": lights}
+    return {"assets": len(design["elements"]), "mesh_objects": meshes, "vertices": vertices, "lights": lights,
+            "spawn_blocked": spawn_blocked}
 
 
 def _open(path):

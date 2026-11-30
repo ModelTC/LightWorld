@@ -22,14 +22,18 @@ English words for new stable ASCII IDs. Group related geometry into an object so
 house, tree, vehicle, or custom object can be moved by editing its position.
 Coordinates are in metres, z is up, x is east and y is north. Set spawn with the feet position
 and heading (degrees from north, positive counter-clockwise) if a custom entrance is needed.
-An omitted spawn defaults to (0, -16, 0), facing north.
+An omitted spawn defaults to (0, -16, 0), facing north. The spawn's z is the top of the surface
+the viewer stands on there, such as the top of a path or floor laid over the ground. A viewer
+whose body, from the feet to 1.8 m above them, is inside any colliding part cannot move.
 An object's position and rotation transform all of its local parts and lights. A part's rotation
 is local Euler XYZ in degrees. Boxes, cylinders and ellipsoids are centred on their part position;
 cylinders run along z. Extrusions extend from local z=0 to height along z and accept a simple,
 counter-clockwise polygon profile. For any other shape use mesh with local vertices and faces
 indexed from zero, outward winding, and simple planar faces. Keep meshes economical.
 Use walkable=true for floors, ramps and stairs. Use collision=true for walls and obstacles.
-Parts collide by default. For stairs keep consecutive risers at or below 0.25 m and treads at
+Parts collide by default, and the viewer cannot step over a colliding part that is not
+walkable, however low. Give flat decoration on a floor, such as lines, seams, markings and rugs,
+collision=false. For stairs keep consecutive risers at or below 0.25 m and treads at
 least 0.25 m deep. Walkable parts are traversable only from nearby heights. Model openings
 with real gaps between wall segments. Join visible frame and wall faces at their edges.
 Place overlapping trim and cladding at a distinct depth from the wall.
